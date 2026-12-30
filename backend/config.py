@@ -86,7 +86,7 @@ SAFE_ACTIONS = [
 
 DEFAULT_SETTINGS = {
     "sensitivity": 1.35,
-    "smoothing": 0.45,
+    "smoothing": 0.72,
     "confidence_threshold": 0.65,
     "pinch_threshold": 0.36,
     "cooldown_ms": 550,
