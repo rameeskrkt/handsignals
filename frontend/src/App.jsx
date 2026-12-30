@@ -16,6 +16,7 @@ export default function App() {
   const {
     status,
     backendConnected,
+    cameraMode,
     settings,
     calibration,
     mappings,
@@ -33,6 +34,7 @@ export default function App() {
           <Dashboard
             status={status}
             backendConnected={backendConnected}
+            cameraMode={cameraMode}
             settings={settings}
             history={history}
             actions={actions}
@@ -40,7 +42,12 @@ export default function App() {
         );
       case "camera":
         return (
-          <LiveCamera status={status} settings={settings} actions={actions} />
+          <LiveCamera
+            status={status}
+            cameraMode={cameraMode}
+            settings={settings}
+            actions={actions}
+          />
         );
       case "gestures":
         return <GestureControls status={status} />;
@@ -59,6 +66,8 @@ export default function App() {
         return (
           <Calibration
             status={status}
+            cameraMode={cameraMode}
+            settings={settings}
             calibration={calibration}
             actions={actions}
           />

@@ -4,7 +4,12 @@ import CameraFeed from "../components/CameraFeed";
 
 const FINGER_NAMES = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
 
-export default function LiveCamera({ status, settings, actions }) {
+export default function LiveCamera({
+  status,
+  cameraMode = "backend",
+  settings,
+  actions,
+}) {
   const fingers = status.finger_states || [false, false, false, false, false];
 
   return (
@@ -13,8 +18,9 @@ export default function LiveCamera({ status, settings, actions }) {
         <div>
           <h1 className="text-2xl font-semibold text-white">Live Camera</h1>
           <p className="text-sm text-slate-400">
-            Shared backend OpenCV feed with real-time 21-point MediaPipe hand
-            landmarks.
+            {cameraMode === "browser"
+              ? "In-browser webcam feed with real-time 21-point MediaPipe WebAssembly tracking."
+              : "Shared backend OpenCV feed with real-time 21-point MediaPipe hand landmarks."}
           </p>
         </div>
 
@@ -54,7 +60,14 @@ export default function LiveCamera({ status, settings, actions }) {
       </div>
 
       <div className="glass-card rounded-2xl p-3">
-        <CameraFeed status={status} large />
+        <CameraFeed
+          status={status}
+          settings={settings}
+          cameraMode={cameraMode}
+          onBrowserTelemetry={actions.onBrowserTelemetry}
+          onEnableBrowserCamera={actions.enableBrowserCamera}
+          large
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

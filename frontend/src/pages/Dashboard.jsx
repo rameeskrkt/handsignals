@@ -27,6 +27,7 @@ const QUICK_MODES = [
 export default function Dashboard({
   status,
   backendConnected,
+  cameraMode = "backend",
   settings,
   history,
   actions,
@@ -76,11 +77,31 @@ export default function Dashboard({
       </div>
 
       {/* Main Grid */}
+      {cameraMode === "browser" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-100">
+          <span>
+            <strong className="text-cyan-300">Browser Camera Mode:</strong>{" "}
+            Live webcam &amp; 21-point hand tracking run directly in your
+            browser. For real Windows mouse/click/volume control, run{" "}
+            <code className="rounded bg-void/70 px-1.5 py-0.5 text-cyan-200">
+              npm run dev
+            </code>{" "}
+            locally.
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         {/* Live Camera Column */}
         <div className="space-y-4 xl:col-span-2">
           <div className="glass-card rounded-2xl p-3">
-            <CameraFeed status={status} />
+            <CameraFeed
+              status={status}
+              settings={settings}
+              cameraMode={cameraMode}
+              onBrowserTelemetry={actions.onBrowserTelemetry}
+              onEnableBrowserCamera={actions.enableBrowserCamera}
+            />
           </div>
 
           {/* Quick Mode Selection */}

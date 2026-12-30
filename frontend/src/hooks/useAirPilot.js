@@ -1,6 +1,54 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, setSessionToken } from "../services/api";
 
+const IS_LOCAL_HOST =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1");
+
+const MODE_LABELS = {
+  mouse: "Mouse Control Mode",
+  media: "Media Control Mode",
+  presentation: "Presentation Mode",
+  custom: "Custom Gesture Mode",
+  practice: "Gesture Practice Mode",
+};
+
+const DEFAULT_SETTINGS = {
+  sensitivity: 1.35,
+  smoothing: 0.45,
+  confidence_threshold: 0.65,
+  pinch_threshold: 0.36,
+  cooldown_ms: 550,
+  hold_duration_ms: 1000,
+  click_method: "dual_hand",
+  dwell_ms: 1000,
+  camera_index: 0,
+  mirror_camera: true,
+  natural_scroll: true,
+  active_region_left: 0.14,
+  active_region_right: 0.86,
+  active_region_top: 0.14,
+  active_region_bottom: 0.84,
+  scroll_speed: 40,
+  low_light_threshold: 52,
+  show_landmarks: true,
+  show_active_region: true,
+  eye_tracking_enabled: false,
+  voice_control_enabled: false,
+  face_lock_enabled: false,
+  face_lock_threshold: 0.363,
+};
+
+const DEFAULT_CALIBRATION = {
+  min_x: 0.14,
+  max_x: 0.86,
+  min_y: 0.14,
+  max_y: 0.84,
+  pinch_baseline: 0.36,
+  hand_scale: 1.0,
+};
+
 const INITIAL_STATUS = {
   control_active: false,
   mode: "mouse",
@@ -22,7 +70,10 @@ const INITIAL_STATUS = {
   tracker_error: null,
   low_light: false,
   brightness: 0,
-  screen_size: [1920, 1080],
+  screen_size:
+    typeof window !== "undefined"
+      ? [window.screen.width || 1920, window.screen.height || 1080]
+      : [1920, 1080],
   cursor: [960, 540],
   hotkey_active: false,
   emergency_triggered: false,
@@ -42,8 +93,17 @@ const INITIAL_STATUS = {
 export function useAirPilot() {
   const [status, setStatus] = useState(INITIAL_STATUS);
   const [backendConnected, setBackendConnected] = useState(false);
-  const [settings, setSettings] = useState(null);
-  const [calibration, setCalibration] = useState(null);
+  // Remote deployments (Vercel) immediately use browser camera to avoid broken /api & /ws requests.
+  // Localhost uses the shared Python OpenCV backend to prevent opening the webcam twice.
+  const [cameraMode, setCameraMode] = useState(
+    IS_LOCAL_HOST ? "backend" : "browser"
+  );
+  const [settings, setSettings] = useState(
+    IS_LOCAL_HOST ? null : DEFAULT_SETTINGS
+  );
+  const [calibration, setCalibration] = useState(
+    IS_LOCAL_HOST ? null : DEFAULT_CALIBRATION
+  );
   const [mappings, setMappings] = useState([]);
   const [gestureOptions, setGestureOptions] = useState([]);
   const [actionOptions, setActionOptions] = useState([]);
@@ -51,6 +111,12 @@ export function useAirPilot() {
   const [toast, setToast] = useState(null);
   const wsRef = useRef(null);
   const reconnectRef = useRef(null);
+  const lastBrowserGestureRef = useRef({ gesture: "none", at: 0 });
+  const modeRef = useRef("mouse");
+
+  useEffect(() => {
+    modeRef.current = status.mode;
+  }, [status.mode]);
 
   const notify = useCallback((message, type = "info") => {
     setToast({ message, type, id: Date.now() });
@@ -60,6 +126,7 @@ export function useAirPilot() {
   }, []);
 
   const refreshData = useCallback(async () => {
+    if (!IS_LOCAL_HOST) return;
     try {
       const [ses, setRes, calRes, mapRes, histRes] = await Promise.all([
         api.getSession(),
@@ -76,12 +143,14 @@ export function useAirPilot() {
       setActionOptions(mapRes.actions || ses.actions || []);
       setHistory(histRes.logs || []);
       setBackendConnected(true);
+      setCameraMode("backend");
     } catch {
       setBackendConnected(false);
     }
   }, []);
 
   const refreshHistory = useCallback(async () => {
+    if (!IS_LOCAL_HOST) return;
     try {
       const histRes = await api.getHistory(120);
       setHistory(histRes.logs || []);
@@ -91,12 +160,14 @@ export function useAirPilot() {
   }, []);
 
   useEffect(() => {
+    if (!IS_LOCAL_HOST) return undefined;
     refreshData();
     const historyTimer = setInterval(refreshHistory, 2500);
     return () => clearInterval(historyTimer);
   }, [refreshData, refreshHistory]);
 
   useEffect(() => {
+    if (!IS_LOCAL_HOST) return undefined;
     let alive = true;
 
     const connect = () => {
@@ -107,7 +178,10 @@ export function useAirPilot() {
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (alive) setBackendConnected(true);
+        if (alive) {
+          setBackendConnected(true);
+          setCameraMode("backend");
+        }
       };
 
       ws.onmessage = (event) => {
@@ -140,8 +214,52 @@ export function useAirPilot() {
     };
   }, []);
 
+  const onBrowserTelemetry = useCallback((patch) => {
+    setStatus((prev) => ({
+      ...prev,
+      ...patch,
+    }));
+
+    if (patch.gesture && patch.gesture !== "none") {
+      const now = Date.now();
+      const prev = lastBrowserGestureRef.current;
+      if (prev.gesture !== patch.gesture || now - prev.at > 1500) {
+        lastBrowserGestureRef.current = { gesture: patch.gesture, at: now };
+        setHistory((list) =>
+          [
+            {
+              id: now,
+              gesture: patch.gesture,
+              action: `detected:${patch.gesture}`,
+              mode: modeRef.current,
+              confidence: patch.confidence ?? 0,
+              executed: false,
+              details: "Browser camera preview (no OS action)",
+              timestamp: new Date().toISOString(),
+            },
+            ...list,
+          ].slice(0, 60)
+        );
+      }
+    }
+  }, []);
+
+  const enableBrowserCamera = useCallback(() => {
+    setCameraMode("browser");
+    setSettings((prev) => prev || DEFAULT_SETTINGS);
+    setCalibration((prev) => prev || DEFAULT_CALIBRATION);
+    notify("Browser camera mode enabled.", "info");
+  }, [notify]);
+
   const actions = {
     startControl: async () => {
+      if (!backendConnected) {
+        notify(
+          "OS mouse control requires the local Python backend (run npm run dev). Browser camera preview is live.",
+          "info"
+        );
+        return;
+      }
       try {
         const res = await api.startControl();
         setStatus(res);
@@ -152,6 +270,10 @@ export function useAirPilot() {
       }
     },
     stopControl: async () => {
+      if (!backendConnected) {
+        setStatus((prev) => ({ ...prev, control_active: false }));
+        return;
+      }
       try {
         const res = await api.stopControl();
         setStatus(res);
@@ -162,6 +284,15 @@ export function useAirPilot() {
       }
     },
     emergencyStop: async () => {
+      if (!backendConnected) {
+        setStatus((prev) => ({
+          ...prev,
+          control_active: false,
+          emergency_triggered: true,
+        }));
+        notify("Emergency stop acknowledged.", "error");
+        return;
+      }
       try {
         const res = await api.emergencyStop();
         setStatus(res);
@@ -172,6 +303,15 @@ export function useAirPilot() {
       }
     },
     setMode: async (mode) => {
+      if (!backendConnected) {
+        setStatus((prev) => ({
+          ...prev,
+          mode,
+          mode_label: MODE_LABELS[mode] || mode,
+        }));
+        notify(`Switched to ${MODE_LABELS[mode] || mode} (Preview)`, "info");
+        return;
+      }
       try {
         const res = await api.setMode(mode);
         setStatus(res);
@@ -182,6 +322,10 @@ export function useAirPilot() {
       }
     },
     updateSettings: async (patch) => {
+      if (!backendConnected) {
+        setSettings((prev) => ({ ...(prev || DEFAULT_SETTINGS), ...patch }));
+        return null;
+      }
       try {
         const next = await api.updateSettings(patch);
         setSettings(next);
@@ -192,6 +336,11 @@ export function useAirPilot() {
       }
     },
     resetSettings: async () => {
+      if (!backendConnected) {
+        setSettings(DEFAULT_SETTINGS);
+        notify("Settings reset to defaults.", "info");
+        return;
+      }
       try {
         const next = await api.resetSettings();
         setSettings(next);
@@ -201,6 +350,27 @@ export function useAirPilot() {
       }
     },
     updateCalibration: async (patch) => {
+      if (!backendConnected) {
+        setCalibration((prev) => ({
+          ...(prev || DEFAULT_CALIBRATION),
+          ...patch,
+        }));
+        setSettings((prev) => {
+          const base = prev || DEFAULT_SETTINGS;
+          return {
+            ...base,
+            ...(patch.min_x !== undefined ? { active_region_left: patch.min_x } : {}),
+            ...(patch.max_x !== undefined ? { active_region_right: patch.max_x } : {}),
+            ...(patch.min_y !== undefined ? { active_region_top: patch.min_y } : {}),
+            ...(patch.max_y !== undefined ? { active_region_bottom: patch.max_y } : {}),
+            ...(patch.pinch_baseline !== undefined
+              ? { pinch_threshold: patch.pinch_baseline }
+              : {}),
+          };
+        });
+        notify("Calibration updated locally.", "info");
+        return;
+      }
       try {
         const next = await api.updateCalibration(patch);
         setCalibration(next);
@@ -212,6 +382,10 @@ export function useAirPilot() {
       }
     },
     sampleCalibration: async (corner) => {
+      if (!backendConnected) {
+        notify("Live calibration save requires local backend.", "info");
+        return;
+      }
       try {
         const next = await api.sampleCalibration(corner);
         setCalibration(next);
@@ -262,6 +436,11 @@ export function useAirPilot() {
       }
     },
     clearHistory: async () => {
+      if (!backendConnected) {
+        setHistory([]);
+        notify("Activity history cleared.", "info");
+        return;
+      }
       try {
         await api.clearHistory();
         setHistory([]);
@@ -326,6 +505,8 @@ export function useAirPilot() {
         notify(e.message, "error");
       }
     },
+    enableBrowserCamera,
+    onBrowserTelemetry,
     refreshData,
     refreshHistory,
     notify,
@@ -334,6 +515,7 @@ export function useAirPilot() {
   return {
     status,
     backendConnected,
+    cameraMode,
     settings,
     calibration,
     mappings,

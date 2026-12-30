@@ -2,7 +2,13 @@ import React from "react";
 import { Crosshair, Hand, Sparkles } from "lucide-react";
 import CameraFeed from "../components/CameraFeed";
 
-export default function Calibration({ status, calibration, actions }) {
+export default function Calibration({
+  status,
+  cameraMode = "backend",
+  settings,
+  calibration,
+  actions,
+}) {
   const minX = calibration?.min_x ?? 0.14;
   const maxX = calibration?.max_x ?? 0.86;
   const minY = calibration?.min_y ?? 0.14;
@@ -21,7 +27,13 @@ export default function Calibration({ status, calibration, actions }) {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <div className="glass-card rounded-2xl p-3 xl:col-span-2">
-          <CameraFeed status={status} />
+          <CameraFeed
+            status={status}
+            settings={settings}
+            cameraMode={cameraMode}
+            onBrowserTelemetry={actions.onBrowserTelemetry}
+            onEnableBrowserCamera={actions.enableBrowserCamera}
+          />
         </div>
 
         <div className="space-y-4">
